@@ -674,7 +674,10 @@ private fun FoodItemPickerDialog(
         onDismissRequest = onDismiss,
         title = { Text("Add item") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                modifier = if (custom) Modifier.verticalScroll(rememberScrollState()) else Modifier,
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
                 Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surface).padding(3.dp)) {
                     listOf(false to "Saved", true to "Custom").forEach { (value, label) ->
                         Box(

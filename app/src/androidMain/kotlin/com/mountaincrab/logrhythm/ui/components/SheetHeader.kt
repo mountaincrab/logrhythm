@@ -84,12 +84,13 @@ fun SaveBar(
     saveEnabled: Boolean = true,
 ) {
     val palette = LocalAppPalette.current
-    // Surface extends to the bottom edge; content is padded above the nav bar.
+    // Reserve keyboard space here so the weighted form above scrolls within the visible area.
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .background(MaterialTheme.colorScheme.surface)
             .navigationBarsPadding()
+            .imePadding()
             .padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 18.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
