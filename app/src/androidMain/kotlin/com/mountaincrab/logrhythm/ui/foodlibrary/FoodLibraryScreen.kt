@@ -173,7 +173,7 @@ private fun ComponentEditorDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(if (initial == null) "Add component" else "Edit component") },
-        text = { Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             OutlinedTextField(name, { name = it }, label = { Text("Name") }, modifier = Modifier.fillMaxWidth(), colors = fieldColors, shape = RoundedCornerShape(12.dp), singleLine = true)
             if (duplicateName) Text("A component with this name already exists", color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
             OutlinedTextField(
