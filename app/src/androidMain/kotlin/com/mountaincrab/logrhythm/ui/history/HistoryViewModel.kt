@@ -15,6 +15,7 @@ import com.mountaincrab.logrhythm.data.model.parseAmount
 import com.mountaincrab.logrhythm.data.repository.EntryRepository
 import com.mountaincrab.logrhythm.data.repository.FoodRepository
 import com.mountaincrab.logrhythm.ui.util.toLocalDate
+import com.mountaincrab.logrhythm.ui.util.toLocalDateTime
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -91,8 +92,7 @@ data class HistoryUiState(
     // Shared time axis for both trend charts so they line up day-for-day.
     val rangeStart: LocalDate? = null,
     val rangeEnd: LocalDate = LocalDate.now(),
-    val ratingPoints: List<Pair<LocalDate, Int>> = emptyList(),
-    val ratingAvg: Double? = null,
+    val ratings: List<RatingEntry> = emptyList(),
     val frequencyBars: List<Pair<LocalDate, Int>> = emptyList(),
     val frequencyAvg: Double = 0.0,
     val medicationSeries: List<MedicationSeries> = emptyList(),
@@ -138,7 +138,6 @@ class HistoryViewModel(repository: EntryRepository, foodRepository: FoodReposito
         } else {
             today.minusDays((r.days - 1).toLong())
         }
-        val (ratingPts, ratingAvg) = buildRatingSeries(poops, rangeStart, today)
         val (freqBars, freqAvg) = buildFrequencySeries(poops, rangeStart, today)
         val medSeries = buildMedicationSeries(doses, catalog, rangeStart, today)
         val componentSeries = buildComponentSeries(foods, components, rangeStart, today)
@@ -151,8 +150,7 @@ class HistoryViewModel(repository: EntryRepository, foodRepository: FoodReposito
             range = r,
             rangeStart = rangeStart,
             rangeEnd = today,
-            ratingPoints = ratingPts,
-            ratingAvg = ratingAvg,
+            ratings = poops.map { RatingEntry(it.occurredAt.toLocalDateTime(), it.blood) },
             frequencyBars = freqBars,
             frequencyAvg = freqAvg,
             medicationSeries = medSeries,
@@ -192,21 +190,6 @@ class HistoryViewModel(repository: EntryRepository, foodRepository: FoodReposito
                 isToday = date == today,
             )
         }
-    }
-
-    private fun buildRatingSeries(
-        poops: List<PoopEntryEntity>,
-        rangeStart: LocalDate?,
-        today: LocalDate,
-    ): Pair<List<Pair<LocalDate, Int>>, Double?> {
-        val start = rangeStart ?: today
-        val byDay = poops
-            .filter { it.occurredAt.toLocalDate() in start..today }
-            .groupBy { it.occurredAt.toLocalDate() }
-            .mapValues { (_, list) -> list.maxOf { it.blood } }
-        val points = byDay.toSortedMap().map { (d, r) -> d to r }
-        val avg = points.map { it.second }.takeIf { it.isNotEmpty() }?.average()
-        return points to avg
     }
 
     private fun buildFrequencySeries(
