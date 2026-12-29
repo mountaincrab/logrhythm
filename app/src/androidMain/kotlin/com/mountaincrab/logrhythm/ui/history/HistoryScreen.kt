@@ -43,10 +43,24 @@ import org.koin.compose.viewmodel.koinViewModel
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
-import java.time.temporal.ChronoUnit
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material3.Checkbox
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.Role
 
 private val monthFmt = DateTimeFormatter.ofPattern("MMMM yyyy")
 private val axisDateFmt = DateTimeFormatter.ofPattern("d MMM")
+
+private class RatingOptions {
+    var individual by mutableStateOf(false)
+    var showAverage by mutableStateOf(true)
+    var days by mutableStateOf(7)
+}
 
 @Composable
 fun HistoryScreen(
@@ -55,6 +69,12 @@ fun HistoryScreen(
     viewModel: HistoryViewModel = koinViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val options = remember { RatingOptions() }
+    val individual = options.individual
+    val window = options.days.takeIf { individual && options.showAverage }
+    val ratings = remember(state.ratings, state.rangeStart, state.rangeEnd, individual, window) {
+        ratingSeries(state.ratings, state.rangeStart ?: state.rangeEnd, state.rangeEnd, individual, window)
+    }
     val palette = LocalAppPalette.current
 
     Column(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
@@ -69,7 +89,7 @@ fun HistoryScreen(
             val sub = when (state.tab) {
                 HistoryTab.CALENDAR -> "${state.daysLoggedThisMonth} days logged this month"
                 HistoryTab.TRENDS -> {
-                    val avg = state.ratingAvg
+                    val avg = ratings.average
                     val rangeLabel = state.range.label
                     if (avg != null) "Last $rangeLabel · avg rating ${"%.1f".format(avg)}"
                     else "Last $rangeLabel · no poops logged"
@@ -89,7 +109,7 @@ fun HistoryScreen(
         ) {
             when (state.tab) {
                 HistoryTab.CALENDAR -> CalendarView(state, viewModel)
-                HistoryTab.TRENDS -> TrendsView(state, viewModel)
+                HistoryTab.TRENDS -> TrendsView(state, viewModel, ratings, options)
             }
         }
 
@@ -283,7 +303,12 @@ private fun IconBtn(icon: androidx.compose.ui.graphics.vector.ImageVector, onCli
 }
 
 @Composable
-private fun TrendsView(state: HistoryUiState, viewModel: HistoryViewModel) {
+private fun TrendsView(
+    state: HistoryUiState,
+    viewModel: HistoryViewModel,
+    ratings: RatingSeries,
+    options: RatingOptions,
+) {
     val palette = LocalAppPalette.current
 
     // Range picker
@@ -328,17 +353,38 @@ private fun TrendsView(state: HistoryUiState, viewModel: HistoryViewModel) {
     ) {
         Text("BLOOD RATING", color = palette.fgMuted,
             fontSize = 11.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.1.sp)
-        val avg = state.ratingAvg
+        val avg = ratings.average
         Row(modifier = Modifier.padding(top = 4.dp, bottom = 8.dp),
             verticalAlignment = Alignment.Bottom,
             horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(text = avg?.let { "%.1f".format(it) } ?: "—",
-                fontSize = 32.sp, fontWeight = FontWeight.Black, letterSpacing = (-0.5).sp,
+                fontSize = 26.sp, fontWeight = FontWeight.Black, letterSpacing = (-0.5).sp,
                 color = MaterialTheme.colorScheme.onSurface)
-            Text("avg", color = palette.fgMuted, fontSize = 12.sp,
+            Text(if (options.individual) "avg per poop" else "avg daily max", color = palette.fgMuted, fontSize = 12.sp,
                 modifier = Modifier.padding(bottom = 4.dp))
         }
-        RatingLineChart(state.ratingPoints, state.rangeStart, state.rangeEnd)
+        RatingChoices(listOf("Daily max", "Each poop"), if (options.individual) 1 else 0) {
+            options.individual = it == 1
+        }
+        Spacer(Modifier.height(12.dp))
+        RatingLineChart(ratings, options.individual, state.rangeStart, state.rangeEnd)
+        if (options.individual) {
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                    .toggleable(options.showAverage, role = Role.Checkbox) { options.showAverage = it },
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Checkbox(checked = options.showAverage, onCheckedChange = null)
+                Text("Rolling average", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurface)
+            }
+            if (options.showAverage) {
+                val windows = listOf(3, 7, 14, 30)
+                RatingChoices(windows.map { "${it}d" }, windows.indexOf(options.days)) {
+                    options.days = windows[it]
+                }
+            }
+        }
     }
 
     Spacer(modifier = Modifier.height(12.dp))
@@ -543,8 +589,28 @@ private fun MedicationSparkline(dailyTotals: List<Double>, peak: Double, color: 
 }
 
 @Composable
+private fun RatingChoices(labels: List<String>, selected: Int, onSelect: (Int) -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(colors.surface).padding(3.dp)) {
+        labels.forEachIndexed { index, label ->
+            val active = selected == index
+            Box(
+                Modifier.weight(1f).heightIn(min = 40.dp).clip(RoundedCornerShape(8.dp))
+                    .background(if (active) colors.primary else Color.Transparent)
+                    .selectable(active, role = Role.RadioButton) { onSelect(index) },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(label, color = if (active) colors.onPrimary else LocalAppPalette.current.fgMuted,
+                    fontWeight = FontWeight.Bold, fontSize = 13.sp)
+            }
+        }
+    }
+}
+
+@Composable
 private fun RatingLineChart(
-    points: List<Pair<LocalDate, Int>>,
+    ratings: RatingSeries,
+    individual: Boolean,
     rangeStart: LocalDate?,
     rangeEnd: LocalDate,
 ) {
@@ -562,7 +628,20 @@ private fun RatingLineChart(
             bottomPad = 12.dp,
         )
         Column(modifier = Modifier.weight(1f)) {
-            Canvas(modifier = Modifier.fillMaxWidth().height(chartHeight)) {
+            var selected by remember(ratings, individual) { mutableStateOf<RatingDot?>(null) }
+            Canvas(modifier = Modifier.fillMaxWidth().height(chartHeight).pointerInput(ratings, individual) {
+                if (!individual) return@pointerInput
+                val pad = 6.dp.toPx()
+                val width = size.width - 2 * pad
+                val height = size.height - 8.dp.toPx() - 2 * pad
+                detectTapGestures { tap ->
+                    fun distance(dot: RatingDot) = (tap - Offset(
+                        pad + dot.x * width, pad + (5 - dot.entry.rating) * height / 4,
+                    )).getDistance()
+                    selected = ratings.dots.minByOrNull { distance(it) }
+                        ?.takeIf { distance(it) <= 24.dp.toPx() && it != selected }
+                }
+            }) {
                 val pad = 6.dp.toPx()
                 val w = size.width
                 val h = size.height - 8.dp.toPx()
@@ -572,24 +651,37 @@ private fun RatingLineChart(
                     val y = pad + (1f - (n - 1) / 4f) * (h - pad * 2)
                     drawLine(gridColor, Offset(pad, y), Offset(w - pad, y), strokeWidth = 1.dp.toPx())
                 }
-                if (points.isEmpty() || rangeStart == null) return@Canvas
-                val totalDays = ChronoUnit.DAYS.between(rangeStart, rangeEnd).toFloat().coerceAtLeast(1f)
-                fun xFor(d: LocalDate): Float {
-                    val frac = (ChronoUnit.DAYS.between(rangeStart, d).toFloat() / totalDays).coerceIn(0f, 1f)
-                    return pad + frac * plotW
-                }
-                fun yFor(r: Int): Float = pad + (1f - (r - 1) / 4f) * (h - pad * 2)
+                if (ratings.dots.isEmpty()) return@Canvas
+                fun position(x: Float, rating: Float) =
+                    Offset(pad + x * plotW, pad + (5f - rating) / 4f * (h - pad * 2))
                 val path = Path()
-                points.forEachIndexed { i, (d, r) ->
-                    if (i == 0) path.moveTo(xFor(d), yFor(r)) else path.lineTo(xFor(d), yFor(r))
+                var connected = false
+                fun add(point: Offset) {
+                    if (connected) path.lineTo(point.x, point.y) else path.moveTo(point.x, point.y)
+                    connected = true
+                }
+                if (individual) {
+                    ratings.rolling.forEachIndexed { i, value ->
+                        if (value == null) connected = false
+                        else add(position((i + 0.5f) / ratings.rolling.size, value))
+                    }
+                } else {
+                    ratings.dots.forEach { add(position(it.x, it.entry.rating.toFloat())) }
                 }
                 drawPath(path, color = primary, style = Stroke(width = 2.2.dp.toPx()))
-                points.forEach { (d, r) ->
-                    val rc = RatingColors[r]
-                    if (rc != null) drawCircle(rc.bg, radius = 3.dp.toPx(), center = Offset(xFor(d), yFor(r)))
+                ratings.dots.forEach { dot ->
+                    val center = position(dot.x, dot.entry.rating.toFloat())
+                    if (dot == selected) drawCircle(primary, radius = 5.dp.toPx(), center = center)
+                    RatingColors[dot.entry.rating]?.let {
+                        drawCircle(it.bg, radius = 3.dp.toPx(), center = center)
+                    }
                 }
             }
             XAxisLabels(rangeStart, rangeEnd)
+            selected?.entry?.let {
+                Text("${it.time.format(DateTimeFormatter.ofPattern("d MMM yyyy, HH:mm"))} · Rating ${it.rating}",
+                    fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface)
+            }
         }
     }
 }

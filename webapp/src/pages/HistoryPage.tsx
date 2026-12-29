@@ -9,20 +9,21 @@ import { ratingColor, RATING_COLORS } from '../lib/ratings'
 import {
   doseUnits, formatDose, formatMedicationValue, medicationSeriesColor, parseAmount,
 } from '../lib/medications'
-import { dayKey } from '../lib/dates'
+import { dayKey, formatDayFull, formatTime } from '../lib/dates'
 import { useFoodCatalogContext } from '../contexts/FoodCatalogContext'
 import { foodEntryComponentTotals, formatFoodNumber } from '../lib/food'
 
 type Tab = 'calendar' | 'trends'
 
-interface DayStat { count: number; worst: number }
+interface DayStat { entries: PoopEntry[]; worst: number; sum: number }
 
 function buildPoopByDay(poops: PoopEntry[]): Map<number, DayStat> {
   const map = new Map<number, DayStat>()
   for (const p of poops) {
     const key = dayKey(p.occurredAt)
-    const cur = map.get(key) ?? { count: 0, worst: 0 }
-    cur.count += 1
+    const cur: DayStat = map.get(key) ?? { entries: [], worst: 0, sum: 0 }
+    cur.entries.push(p)
+    cur.sum += p.blood
     cur.worst = Math.max(cur.worst, p.blood)
     map.set(key, cur)
   }
@@ -128,7 +129,7 @@ function CalendarView({ poopByDay }: { poopByDay: Map<number, DayStat> }) {
                 }}
               >
                 <span className="text-[13px] font-bold leading-none">{c.day}</span>
-                {stat && <span className="text-[9px] font-semibold opacity-70 leading-none">{stat.count}×</span>}
+                {stat && <span className="text-[9px] font-semibold opacity-70 leading-none">{stat.entries.length}×</span>}
               </div>
             )
           })}
@@ -177,18 +178,26 @@ function TrendsView({ poops, foods, medicationEntries, foodItemsById }: {
     return Math.max(1, rangeDayKeysBetween(oldest, Date.now()))
   }, [foods, medicationEntries, poops, range.days])
 
+  const [individual, setIndividual] = useState(false)
+  const [showAverage, setShowAverage] = useState(true)
+  const [windowDays, setWindowDays] = useState(7)
+  const [selected, setSelected] = useState<PoopEntry | null>(null)
+  const lookback = individual && showAverage ? windowDays - 1 : 0
   const series = useMemo(() => {
     const poopByDay = buildPoopByDay(poops)
-    const out: { key: number; rating: number | null; count: number }[] = []
-    for (const key of rangeDayKeys(days)) {
-      const stat = poopByDay.get(key)
-      out.push({ key, rating: stat ? stat.worst : null, count: stat ? stat.count : 0 })
-    }
-    return out
-  }, [poops, days])
+    const history = rangeDayKeys(days + lookback).map(key => poopByDay.get(key))
+    let sum = 0, count = 0
+    return history.map((day, i) => {
+      const expired = history[i - lookback - 1]
+      sum += (day?.sum ?? 0) - (expired?.sum ?? 0)
+      count += (day?.entries.length ?? 0) - (expired?.entries.length ?? 0)
+      return {
+        entries: day?.entries ?? [], count: day?.entries.length ?? 0,
+        rating: day?.worst ?? null, rolling: lookback && count ? sum / count : null,
+      }
+    }).slice(lookback)
+  }, [poops, days, lookback])
 
-  const rated = series.filter((s) => s.rating != null) as { rating: number }[]
-  const avgRating = rated.length ? rated.reduce((a, b) => a + b.rating, 0) / rated.length : 0
   const totalPoops = series.reduce((a, b) => a + b.count, 0)
   const avgFreq = totalPoops / days
   const maxCount = Math.max(1, ...series.map((s) => s.count))
@@ -197,15 +206,24 @@ function TrendsView({ poops, foods, medicationEntries, foodItemsById }: {
 
   // Blood-rating sparkline geometry
   const w = 320, h = 110, pad = 6
-  const points = series.map((s, i) => {
-    if (s.rating == null) return null
-    const x = pad + (i / Math.max(1, series.length - 1)) * (w - pad * 2)
-    const y = pad + (1 - (s.rating - 1) / 4) * (h - pad * 2)
-    return { x, y, rating: s.rating }
+  function point(day: number, rating: number, entry?: PoopEntry) {
+    const date = entry && new Date(entry.occurredAt)
+    const fraction = date ? (date.getHours() * 60 + date.getMinutes()) / 1440 : 0.5
+    const x = pad + (day + fraction) / days * (w - pad * 2)
+    const y = pad + (5 - rating) / 4 * (h - pad * 2)
+    return { x, y, rating, entry }
+  }
+  const points = series.flatMap((s, i) => individual
+    ? s.entries.map(entry => point(i, entry.blood, entry))
+    : s.rating == null ? [] : [point(i, s.rating)])
+  const avgRating = points.length ? points.reduce((sum, p) => sum + p.rating, 0) / points.length : null
+  const linePoints = series.map((s, i) => {
+    const value = individual ? s.rolling : s.rating
+    return value == null ? null : point(i, value)
   })
   const segments: { x: number; y: number; rating: number }[][] = []
   let cur: { x: number; y: number; rating: number }[] = []
-  for (const p of points) {
+  for (const p of linePoints) {
     if (!p) { if (cur.length) segments.push(cur); cur = [] } else cur.push(p)
   }
   if (cur.length) segments.push(cur)
@@ -216,7 +234,7 @@ function TrendsView({ poops, foods, medicationEntries, foodItemsById }: {
         {RANGES.map((r) => (
           <button
             key={r.label}
-            onClick={() => setRange(r)}
+            onClick={() => { setRange(r); setSelected(null) }}
             className={'py-2 rounded-[9px] text-xs font-bold transition-colors ' + (range.label === r.label ? 'bg-surface-high text-fg' : 'text-fg-muted')}
           >
             {r.label}
@@ -229,10 +247,19 @@ function TrendsView({ poops, foods, medicationEntries, foodItemsById }: {
       <div className="bg-surface-raised border border-DEFAULT rounded-2xl p-4">
         <div className="ds-eyebrow mb-1">Blood rating</div>
         <div className="flex items-baseline gap-2 mb-2">
-          <span className="text-[32px] font-black tracking-tight leading-none">{rated.length ? avgRating.toFixed(1) : '—'}</span>
-          <span className="text-xs text-fg-muted">avg over {rated.length} day{rated.length === 1 ? '' : 's'}</span>
+          <span className="text-[26px] font-black tracking-tight leading-none">{avgRating?.toFixed(1) ?? '—'}</span>
+          <span className="text-xs text-fg-muted">{individual ? 'avg per poop' : 'avg daily max'}</span>
         </div>
-        {rated.length === 0 ? (
+        <div className="flex bg-surface rounded-xl p-[3px] mb-3">
+          {['Daily max', 'Each poop'].map((label, i) => (
+            <button key={label} aria-pressed={individual === (i === 1)}
+              onClick={() => { setIndividual(i === 1); setSelected(null) }}
+              className="flex-1 rounded-lg py-3 font-bold text-xs text-fg-muted aria-pressed:bg-accent aria-pressed:text-accent-fg">
+              {label}
+            </button>
+          ))}
+        </div>
+        {points.length === 0 ? (
           <p className="text-sm text-fg-muted py-6 text-center">No poops logged in this range.</p>
         ) : (
           <svg viewBox={`0 0 ${w} ${h + 16}`} className="w-full h-32 block">
@@ -256,18 +283,39 @@ function TrendsView({ poops, foods, medicationEntries, foodItemsById }: {
               const area = `${line} L${seg[seg.length - 1].x} ${h - pad} L${seg[0].x} ${h - pad} Z`
               return (
                 <g key={si}>
-                  <path d={area} fill="url(#rfill)" />
+                  {!individual && <path d={area} fill="url(#rfill)" />}
                   <path d={line} fill="none" stroke="var(--accent)" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
                 </g>
               )
             })}
-            {points.map((p, i) => p && (
-              <circle key={i} cx={p.x} cy={p.y} r="2.6" fill={ratingColor(p.rating).bg} stroke="var(--bg)" strokeWidth="1.5" />
+            {points.map(({ x, y, rating, entry }, i) => (
+              <circle key={i} cx={x} cy={y} r={entry === selected ? 4 : 3} fill={ratingColor(rating).bg}
+                stroke={entry === selected ? 'var(--accent)' : 'transparent'} strokeWidth="3"
+                style={{ paintOrder: 'stroke', cursor: entry ? 'pointer' : undefined }}
+                onClick={() => setSelected(entry && entry !== selected ? entry : null)} />
             ))}
             <text x={pad} y={h + 12} fill="var(--fg-faint)" fontSize="9" className="font-mono">{days}d ago</text>
             <text x={w - pad} y={h + 12} textAnchor="end" fill="var(--fg-faint)" fontSize="9" className="font-mono">today</text>
           </svg>
         )}
+        {individual && <>
+          {selected && poops.includes(selected) && <p className="text-xs">
+            {formatDayFull(selected.occurredAt)}, {formatTime(selected.occurredAt)} · Rating {selected.blood}
+          </p>}
+          <label className="flex items-center gap-2 py-3 text-sm cursor-pointer">
+            <input type="checkbox" checked={showAverage} onChange={e => setShowAverage(e.target.checked)}
+              className="w-4 h-4 accent-[var(--accent)]" />
+            Rolling average
+          </label>
+          {showAverage && <div className="flex bg-surface rounded-xl p-[3px]" role="group" aria-label="Rolling average window">
+            {[3, 7, 14, 30].map(n => (
+              <button key={n} aria-pressed={windowDays === n} onClick={() => setWindowDays(n)}
+                className="flex-1 rounded-lg py-3 font-bold text-xs text-fg-muted aria-pressed:bg-accent aria-pressed:text-accent-fg">
+                {n}d
+              </button>
+            ))}
+          </div>}
+        </>}
       </div>
 
       {/* Frequency */}
