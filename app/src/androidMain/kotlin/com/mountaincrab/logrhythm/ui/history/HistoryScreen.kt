@@ -302,6 +302,7 @@ private fun IconBtn(icon: androidx.compose.ui.graphics.vector.ImageVector, onCli
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun TrendsView(
     state: HistoryUiState,
@@ -354,34 +355,44 @@ private fun TrendsView(
         Text("BLOOD RATING", color = palette.fgMuted,
             fontSize = 11.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.1.sp)
         val avg = ratings.average
-        Row(modifier = Modifier.padding(top = 4.dp, bottom = 8.dp),
-            verticalAlignment = Alignment.Bottom,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(text = avg?.let { "%.1f".format(it) } ?: "—",
-                fontSize = 26.sp, fontWeight = FontWeight.Black, letterSpacing = (-0.5).sp,
-                color = MaterialTheme.colorScheme.onSurface)
-            Text(if (options.individual) "avg per poop" else "avg daily max", color = palette.fgMuted, fontSize = 12.sp,
-                modifier = Modifier.padding(bottom = 4.dp))
+        FlowRow(
+            Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 8.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Row(modifier = Modifier.padding(end = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(text = avg?.let { "%.1f".format(it) } ?: "—",
+                    fontSize = 26.sp, fontWeight = FontWeight.Black, letterSpacing = (-0.5).sp,
+                    color = MaterialTheme.colorScheme.onSurface)
+                Text(if (options.individual) "avg per poop" else "avg daily max", color = palette.fgMuted, fontSize = 12.sp)
+            }
+            RatingChoices(listOf("Daily max", "Each poop"), if (options.individual) 1 else 0) {
+                options.individual = it == 1
+            }
         }
-        RatingChoices(listOf("Daily max", "Each poop"), if (options.individual) 1 else 0) {
-            options.individual = it == 1
-        }
-        Spacer(Modifier.height(12.dp))
         RatingLineChart(ratings, options.individual, state.rangeStart, state.rangeEnd)
         if (options.individual) {
-            Row(
-                Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                    .toggleable(options.showAverage, role = Role.Checkbox) { options.showAverage = it },
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            FlowRow(
+                Modifier.fillMaxWidth().padding(top = 6.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                Checkbox(checked = options.showAverage, onCheckedChange = null)
-                Text("Rolling average", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurface)
-            }
-            if (options.showAverage) {
-                val windows = listOf(3, 7, 14, 30)
-                RatingChoices(windows.map { "${it}d" }, windows.indexOf(options.days)) {
-                    options.days = windows[it]
+                Row(
+                    Modifier.heightIn(min = 32.dp).padding(end = 8.dp)
+                        .toggleable(options.showAverage, role = Role.Checkbox) { options.showAverage = it },
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Checkbox(checked = options.showAverage, onCheckedChange = null)
+                    Text("Rolling average", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface)
+                }
+                if (options.showAverage) {
+                    val windows = listOf(3, 7, 14, 30)
+                    RatingChoices(windows.map { "${it}d" }, windows.indexOf(options.days)) {
+                        options.days = windows[it]
+                    }
                 }
             }
         }
@@ -591,17 +602,18 @@ private fun MedicationSparkline(dailyTotals: List<Double>, peak: Double, color: 
 @Composable
 private fun RatingChoices(labels: List<String>, selected: Int, onSelect: (Int) -> Unit) {
     val colors = MaterialTheme.colorScheme
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(colors.surface).padding(3.dp)) {
+    Row(Modifier.clip(RoundedCornerShape(8.dp)).background(colors.surface).padding(2.dp)) {
         labels.forEachIndexed { index, label ->
             val active = selected == index
             Box(
-                Modifier.weight(1f).heightIn(min = 40.dp).clip(RoundedCornerShape(8.dp))
-                    .background(if (active) colors.primary else Color.Transparent)
-                    .selectable(active, role = Role.RadioButton) { onSelect(index) },
+                Modifier.sizeIn(minWidth = 40.dp, minHeight = 28.dp).clip(RoundedCornerShape(6.dp))
+                    .background(if (active) colors.primary.copy(alpha = 0.16f) else Color.Transparent)
+                    .selectable(active, role = Role.RadioButton) { onSelect(index) }
+                    .padding(horizontal = 8.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(label, color = if (active) colors.onPrimary else LocalAppPalette.current.fgMuted,
-                    fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                Text(label, color = if (active) colors.primary else LocalAppPalette.current.fgMuted,
+                    fontWeight = FontWeight.Bold, fontSize = 12.sp)
             }
         }
     }
