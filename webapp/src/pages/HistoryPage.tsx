@@ -246,18 +246,20 @@ function TrendsView({ poops, foods, medicationEntries, foodItemsById }: {
       {/* Blood rating */}
       <div className="bg-surface-raised border border-DEFAULT rounded-2xl p-4">
         <div className="ds-eyebrow mb-1">Blood rating</div>
-        <div className="flex items-baseline gap-2 mb-2">
-          <span className="text-[26px] font-black tracking-tight leading-none">{avgRating?.toFixed(1) ?? '—'}</span>
-          <span className="text-xs text-fg-muted">{individual ? 'avg per poop' : 'avg daily max'}</span>
-        </div>
-        <div className="flex bg-surface rounded-xl p-[3px] mb-3">
-          {['Daily max', 'Each poop'].map((label, i) => (
-            <button key={label} aria-pressed={individual === (i === 1)}
-              onClick={() => { setIndividual(i === 1); setSelected(null) }}
-              className="flex-1 rounded-lg py-3 font-bold text-xs text-fg-muted aria-pressed:bg-accent aria-pressed:text-accent-fg">
-              {label}
-            </button>
-          ))}
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+          <div className="flex items-baseline gap-2">
+            <span className="text-[26px] font-black tracking-tight leading-none">{avgRating?.toFixed(1) ?? '—'}</span>
+            <span className="text-xs text-fg-muted">{individual ? 'avg per poop' : 'avg daily max'}</span>
+          </div>
+          <div className="flex bg-surface rounded-lg p-0.5">
+            {['Daily max', 'Each poop'].map((label, i) => (
+              <button key={label} aria-pressed={individual === (i === 1)}
+                onClick={() => { setIndividual(i === 1); setSelected(null) }}
+                className="min-w-10 min-h-7 rounded-md px-2 font-bold text-xs text-fg-muted aria-pressed:bg-accent-soft aria-pressed:text-accent">
+                {label}
+              </button>
+            ))}
+          </div>
         </div>
         {points.length === 0 ? (
           <p className="text-sm text-fg-muted py-6 text-center">No poops logged in this range.</p>
@@ -302,19 +304,21 @@ function TrendsView({ poops, foods, medicationEntries, foodItemsById }: {
           {selected && poops.includes(selected) && <p className="text-xs">
             {formatDayFull(selected.occurredAt)}, {formatTime(selected.occurredAt)} · Rating {selected.blood}
           </p>}
-          <label className="flex items-center gap-2 py-3 text-sm cursor-pointer">
-            <input type="checkbox" checked={showAverage} onChange={e => setShowAverage(e.target.checked)}
-              className="w-4 h-4 accent-[var(--accent)]" />
-            Rolling average
-          </label>
-          {showAverage && <div className="flex bg-surface rounded-xl p-[3px]" role="group" aria-label="Rolling average window">
-            {[3, 7, 14, 30].map(n => (
-              <button key={n} aria-pressed={windowDays === n} onClick={() => setWindowDays(n)}
-                className="flex-1 rounded-lg py-3 font-bold text-xs text-fg-muted aria-pressed:bg-accent aria-pressed:text-accent-fg">
-                {n}d
-              </button>
-            ))}
-          </div>}
+          <div className="flex flex-wrap items-center justify-between gap-2 mt-1.5">
+            <label className="flex items-center gap-1.5 min-h-8 text-xs cursor-pointer">
+              <input type="checkbox" checked={showAverage} onChange={e => setShowAverage(e.target.checked)}
+                className="w-4 h-4 accent-[var(--accent)]" />
+              Rolling average
+            </label>
+            {showAverage && <div className="flex bg-surface rounded-lg p-0.5" role="group" aria-label="Rolling average window">
+              {[3, 7, 14, 30].map(n => (
+                <button key={n} aria-pressed={windowDays === n} onClick={() => setWindowDays(n)}
+                  className="min-w-10 min-h-7 rounded-md px-2 font-bold text-xs text-fg-muted aria-pressed:bg-accent-soft aria-pressed:text-accent">
+                  {n}d
+                </button>
+              ))}
+            </div>}
+          </div>
         </>}
       </div>
 
